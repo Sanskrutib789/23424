@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise Print Spooler</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background: #0f172a; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
+        .progress-fill { transition: width 0.1s linear; }
+    </style>
+</head>
+<body class="text-slate-200 p-4 md:p-12">
+
+    <div class="max-w-5xl mx-auto">
+        <header class="flex flex-col md:flex-row md:items-center justify-between mb-10 gap-4">
+            <div>
+                <h1 class="text-4xl font-extrabold bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">
+                    PrintMaster OS
+                </h1>
+                <p class="text-slate-400 mt-1">FIFO Logic Simulation Engine v2.0</p>
+            </div>
+            <div class="flex gap-4">
+                <div class="glass px-6 py-3 rounded-2xl text-center">
+                    <span class="block text-xs uppercase text-slate-500 font-bold">Processed</span>
+                    <span id="statCompleted" class="text-2xl font-mono text-cyan-400">0</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <div class="space-y-6">
+                <div class="glass p-6 rounded-3xl shadow-2xl">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-plus-circle text-cyan-500"></i> New Print Job
+                    </h2>
+                    <input type="text" id="jobInput" placeholder="Filename (e.g. Report.pdf)" 
+                        class="w-full bg-slate-900/50 border border-slate-700 rounded-xl p-4 mb-4 focus:ring-2 focus:ring-cyan-500 outline-none transition-all">
+                    <button onclick="enqueue()" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-cyan-900/20 transition-all transform active:scale-95">
+                        Add to Queue
+                    </button>
+                </div>
+
+                <div class="glass p-6 rounded-3xl border-t-4 border-cyan-500">
+                    <h2 class="text-sm font-bold text-slate-500 uppercase tracking-widest mb-6">Hardware Status</h2>
+                    <div id="printerDisplay" class="text-center py-4">
+                        <i class="fas fa-print text-4xl text-slate-700 mb-2"></i>
+                        <p class="text-slate-500 italic">Standby</p>
+                    </div>
+                    <div id="progressContainer" class="hidden mt-4">
+                        <div class="flex justify-between text-xs mb-2">
+                            <span id="progressName" class="text-cyan-400 truncate w-32 font-bold"></span>
+                            <span id="progressPercent">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-800 rounded-full h-2">
+                            <div id="progressBar" class="bg-cyan-500 h-2 rounded-full progress-fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 space-y-6">
+                <div class="glass rounded-3xl overflow-hidden min-h-[400px] flex flex-col">
+                    <div class="p-6 border-b border-white/5 flex justify-between items-center bg-white/5">
+                        <h2 class="font-bold flex items-center gap-2">
+                            <i class="fas fa-list-ul text-blue-400"></i> Active Spooler
+                        </h2>
+                        <span id="statQueue" class="bg-blue-500/20 text-blue-400 text-xs px-3 py-1 rounded-full font-bold">0 Pending</span>
+                    </div>
+                    
+                    <div id="queueList" class="p-6 space-y-4 flex-grow">
+                        <div class="text-center text-slate-600 mt-20">
+                            <i class="fas fa-layer-group text-4xl mb-4 block opacity-20"></i>
+                            Queue is currently empty
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass rounded-3xl p-6">
+                    <h2 class="text-sm font-bold text-slate-500 uppercase mb-4">Activity Log (History)</h2>
+                    <div id="historyLog" class="text-xs space-y-2 font-mono text-slate-500 max-h-32 overflow-y-auto">
+                        <div>> System Ready.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let queue = [];
+        let completedCount = 0;
+        let isPrinting = false;
+
+        function enqueue() {
+            const input = document.getElementById('jobInput');
+            const name = input.value.trim() || `Job_${Math.floor(Math.random()*1000)}`;
+            
+            const job = {
+                id: Math.random().toString(36).substr(2, 9),
+                name: name,
+                size: (Math.random() * 10 + 1).toFixed(1) + "MB",
+                time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+            };
+
+            queue.push(job);
+            input.value = '';
+            log(`Enqueued: ${job.name}`);
+            render();
+
+            if (!isPrinting) {
+                processQueue();
+            }
+        }
+
+        async function processQueue() {
+            if (queue.length === 0) {
+                isPrinting = false;
+                resetPrinterUI();
+                return;
+            }
+
+            isPrinting = true;
+            const currentJob = queue.shift();
+            render();
+            updatePrinterUI(currentJob);
+
+            // Simulate progress bar logic
+            const duration = 3000; // 3 seconds
+            const interval = 50; 
+            let elapsed = 0;
+
+            const progressTicker = setInterval(() => {
+                elapsed += interval;
+                const percent = Math.min((elapsed / duration) * 100, 100);
+                document.getElementById('progressBar').style.width = percent + '%';
+                document.getElementById('progressPercent').innerText = Math.floor(percent) + '%';
+                
+                if (elapsed >= duration) {
+                    clearInterval(progressTicker);
+                }
+            }, interval);
+
+            await new Promise(r => setTimeout(r, duration));
+            
+            completedCount++;
+            log(`Completed: ${currentJob.name}`);
+            processQueue();
+        }
+
+        function render() {
+            const list = document.getElementById('queueList');
+            const qStat = document.getElementById('statQueue');
+            const cStat = document.getElementById('statCompleted');
+            
+            qStat.innerText = `${queue.length} Pending`;
+            cStat.innerText = completedCount;
+
+            if (queue.length === 0) {
+                list.innerHTML = `<div class="text-center text-slate-600 mt-20"><i class="fas fa-layer-group text-4xl mb-4 block opacity-20"></i>Queue is empty</div>`;
+                return;
+            }
+
+            list.innerHTML = queue.map((job, i) => `
+                <div class="flex items-center justify-between p-4 bg-slate-800/50 border border-white/5 rounded-2xl animate-in slide-in-from-right-5 duration-300">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-400 font-bold">
+                            ${i + 1}
+                        </div>
+                        <div>
+                            <div class="font-semibold">${job.name}</div>
+                            <div class="text-xs text-slate-500">${job.size} • ${job.time}</div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] bg-slate-700 px-2 py-1 rounded text-slate-400 uppercase tracking-tighter">Waiting</span>
+                </div>
+            `).join('');
+        }
+
+        function updatePrinterUI(job) {
+            const display = document.getElementById('printerDisplay');
+            const container = document.getElementById('progressContainer');
+            const pName = document.getElementById('progressName');
+            
+            display.innerHTML = `<i class="fas fa-sync fa-spin text-4xl text-cyan-400 mb-2"></i><p class="text-cyan-400 font-bold uppercase text-xs">Printing...</p>`;
+            container.classList.remove('hidden');
+            pName.innerText = job.name;
+        }
+
+        function resetPrinterUI() {
+            const display = document.getElementById('printerDisplay');
+            const container = document.getElementById('progressContainer');
+            display.innerHTML = `<i class="fas fa-print text-4xl text-slate-700 mb-2"></i><p class="text-slate-500 italic">Standby</p>`;
+            container.classList.add('hidden');
+            document.getElementById('progressBar').style.width = '0%';
+        }
+
+        function log(msg) {
+            const history = document.getElementById('historyLog');
+            const entry = document.createElement('div');
+            entry.innerText = `> ${msg}`;
+            history.prepend(entry);
+        }
+    </script>
+</body>
+</html>
